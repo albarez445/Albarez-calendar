@@ -242,7 +242,7 @@ var cfg=window.APP_CONFIG||{},sb=null,user=null,pushT=null;
 function cloud(){return !!(cfg.url&&cfg.key&&String(cfg.url).indexOf('COLE')<0&&String(cfg.key).indexOf('COLE')<0)}
 function setStatus(t){var e=$('sync');if(e)e.textContent=(user?user.email+' · ':'')+t}
 function norm(){S.tasks=S.tasks||[];S.cats=(S.cats&&S.cats.length)?S.cats:['Geral','Faculdade','Pessoal']}
-function resetLocal(){S={tasks:[],cats:['Geral','Faculdade','Pessoal']};try{localStorage.removeItem('agenda-link')}catch(e){}persist();render()}
+function resetLocal(){S={tasks:[],cats:['Geral','Faculdade','Pessoal']};try{localStorage.removeItem('agenda-link');Object.keys(localStorage).forEach(function(k){if(k.indexOf('agenda-base-')===0)localStorage.removeItem(k)})}catch(e){}persist();render()}
 function union(x,y){var ids={};y.forEach(function(i){ids[i.id]=1});x.forEach(function(i){if(!ids[i.id])y.push(i)})}
 function mergeUnion(a,b){
  var o=JSON.parse(JSON.stringify(b));
@@ -251,27 +251,69 @@ function mergeUnion(a,b){
  o.cats=o.cats||[];(a.cats||[]).forEach(function(c){if(o.cats.indexOf(c)<0)o.cats.push(c)});
  if(a.fc){o.fc=o.fc||{in:[],out:[]};['in','out'].forEach(function(k){o.fc[k]=o.fc[k]||[];(a.fc[k]||[]).forEach(function(c){if(o.fc[k].indexOf(c)<0)o.fc[k].push(c)})})}
  o._ts=Date.now();return o}
-async function push(){
+// Sincronização com mesclagem: antes de salvar, busca a versão da nuvem e junta item por item (pelo id),
+// usando a última versão sincronizada como base. Assim, tarefas criadas por outro aparelho ou pelo Claude
+// direto no Supabase não são apagadas, e exclusões continuam valendo.
+function stable(v){if(Array.isArray(v))return '['+v.map(stable).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+':'+stable(v[k])}).join(',')+'}';return JSON.stringify(v)}
+function baseKey(){return 'agenda-base-'+(user?user.id:'')}
+function getBase(){try{var r=localStorage.getItem(baseKey());return r?JSON.parse(r):null}catch(e){return null}}
+function setBase(d){try{localStorage.setItem(baseKey(),JSON.stringify(d))}catch(e){}}
+function mergeList(b,l,r){
+ var bm={},lm={},rm={},order=[],seen={},out=[];
+ (b||[]).forEach(function(i){bm[i.id]=i});
+ (l||[]).forEach(function(i){lm[i.id]=i;if(!seen[i.id]){seen[i.id]=1;order.push(i.id)}});
+ (r||[]).forEach(function(i){rm[i.id]=i;if(!seen[i.id]){seen[i.id]=1;order.push(i.id)}});
+ order.forEach(function(id){
+  var bi=bm[id],li=lm[id],ri=rm[id];
+  var lc=!bi||!li||stable(li)!==stable(bi),rc=!bi||!ri||stable(ri)!==stable(bi);
+  if(li&&ri){out.push(lc?li:ri)}
+  else if(li){if(!bi||lc)out.push(li)}      // novo aqui, ou apagado na nuvem sem alteração local
+  else if(ri){if(!bi||rc)out.push(ri)}      // novo na nuvem, ou apagado aqui sem alteração na nuvem
+ });
+ return out}
+function mergeSet(b,l,r){
+ var out=[];b=b||[];l=l||[];r=r||[];
+ l.concat(r).forEach(function(c){if(out.indexOf(c)>=0)return;var inB=b.indexOf(c)>=0,inL=l.indexOf(c)>=0,inR=r.indexOf(c)>=0;if(inB?(inL&&inR):(inL||inR))out.push(c)});
+ return out}
+function merge3(b,l,r){
+ if(!b)return mergeUnion(l,r);
+ var o=JSON.parse(JSON.stringify(r));
+ Object.keys(l).forEach(function(k){if(!(k in o))o[k]=l[k]});
+ o.tasks=mergeList(b.tasks,l.tasks,r.tasks);
+ o.fin=mergeList(b.fin,l.fin,r.fin);
+ o.cats=mergeSet(b.cats,l.cats,r.cats);
+ if(l.fc||r.fc){var bf=b.fc||{},lf=l.fc||{},rf=r.fc||{};o.fc={in:mergeSet(bf.in,lf.in,rf.in),out:mergeSet(bf.out,lf.out,rf.out)}}
+ o._ts=Math.max(l._ts||0,r._ts||0);return o}
+var syncing=null,again=false;
+function sync(){if(syncing){again=true;return syncing}syncing=doSync().finally(function(){syncing=null;if(again){again=false;sync()}});return syncing}
+async function doSync(){
  if(!sb||!user)return false;
- try{var r=await sb.from('app_data').upsert({user_id:user.id,data:S,updated_at:new Date().toISOString()});
-  if(r.error)throw r.error;setStatus('Sincronizado');return true}
- catch(e){setStatus('Sem conexão. Será reenviado depois.');return false}
-}
-function pushSoon(){if(!sb||!user)return;clearTimeout(pushT);setStatus('Salvando…');pushT=setTimeout(push,800)}
-async function pull(){
- if(!sb||!user)return;
  try{
-  var r=await sb.from('app_data').select('data').eq('user_id',user.id).maybeSingle();
-  if(r.error)throw r.error;
-  var linked=localStorage.getItem('agenda-link')===user.id;
-  if(!r.data){await push();localStorage.setItem('agenda-link',user.id);return}
-  var rem=r.data.data||{};
-  if(!linked){S=mergeUnion(S,rem);norm();localStorage.setItem('agenda-link',user.id);persist();render();await push();return}
-  if((rem._ts||0)>(S._ts||0)){S=rem;norm();persist();render();setStatus('Sincronizado')}
-  else if((S._ts||0)>(rem._ts||0)){await push()}
-  else setStatus('Sincronizado')
- }catch(e){setStatus('Sem conexão. Tentaremos de novo.')}
+  for(var tries=0;tries<4;tries++){
+   var r=await sb.from('app_data').select('data,updated_at').eq('user_id',user.id).maybeSingle();
+   if(r.error)throw r.error;
+   var linked=localStorage.getItem('agenda-link')===user.id,now=new Date().toISOString(),w;
+   if(!r.data){
+    w=await sb.from('app_data').insert({user_id:user.id,data:S,updated_at:now});
+    if(w.error){if(w.error.code==='23505')continue;throw w.error}
+    localStorage.setItem('agenda-link',user.id);setBase(S);setStatus('Sincronizado');return true}
+   var rem=r.data.data||{},before=stable(S);
+   var m=merge3(linked?getBase():null,S,rem);
+   if(stable(m)!==stable(rem)){
+    m._ts=Date.now();
+    w=await sb.from('app_data').update({data:m,updated_at:now}).eq('user_id',user.id).eq('updated_at',r.data.updated_at).select('user_id');
+    if(w.error)throw w.error;
+    if(!w.data||!w.data.length)continue; // a nuvem mudou no meio: busca de novo e mescla outra vez
+   }
+   S=m;norm();persist();setBase(S);localStorage.setItem('agenda-link',user.id);
+   if(stable(S)!==before)render();
+   setStatus('Sincronizado');return true}
+  setStatus('Muitas alterações ao mesmo tempo. Tentaremos de novo.');return false
+ }catch(e){setStatus('Sem conexão. Será reenviado depois.');return false}
 }
+function push(){return sync()}
+function pull(){return sync()}
+function pushSoon(){if(!sb||!user)return;clearTimeout(pushT);setStatus('Salvando…');pushT=setTimeout(push,800)}
 function showAuth(){$('auth').hidden=false}
 function hideAuth(){$('auth').hidden=true}
 function uiConta(){$('conta').textContent=user?'Sair':'Entrar';setStatus(user?'Conectado':'Só neste aparelho')}

@@ -19,3 +19,8 @@ OBSERVACOES
 - Na primeira vez que entrar com uma conta, os dados que ja estavam no aparelho sao somados aos da nuvem.
 - Depois disso, vale a alteracao mais recente. Evite editar o mesmo item em dois aparelhos ao mesmo tempo.
 - Se o config.js nao for preenchido, o app continua funcionando so no aparelho, sem login.
+
+SINCRONIZACAO E ACESSO PELO CLAUDE
+- Antes de salvar, o app busca a versao da nuvem e junta as tarefas item por item (pelo id). Assim, uma tarefa criada em outro aparelho ou direto no Supabase (por exemplo, pelo Claude) nao e apagada.
+- Para adicionar uma tarefa direto no banco, acrescente um item em data->'tasks' na tabela app_data, com um id numerico unico (por exemplo, a hora atual em milissegundos), e atualize updated_at. Exemplo:
+  update app_data set data = jsonb_set(data, '{tasks}', coalesce(data->'tasks','[]'::jsonb) || jsonb_build_array(jsonb_build_object('id', (extract(epoch from now())*1000)::bigint, 'title', 'Minha tarefa', 'date', '2026-12-21', 'time', '09:00', 'cat', 'Geral', 'prio', 'media', 'done', false))), updated_at = now() where user_id = '<seu user id>';

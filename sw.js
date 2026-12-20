@@ -1,4 +1,4 @@
-const C="agenda-v2",A=["./","index.html","config.js","manifest.webmanifest","icons/icon-192.png","icons/icon-512.png"],LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4";
+const C="agenda-v3",A=["./","index.html","config.js","manifest.webmanifest","icons/icon-192.png","icons/icon-512.png"],LIB="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4";
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(async c=>{await c.addAll(A);try{await c.add(LIB)}catch(_){}}));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener("fetch",e=>{
