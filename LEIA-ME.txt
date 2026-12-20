@@ -1,0 +1,21 @@
+APP DE AGENDA, TAREFAS E FINANCAS (PWA com login e sincronizacao)
+
+ARQUIVOS: index.html, config.js, manifest.webmanifest, sw.js, supabase-setup.sql, pasta icons.
+
+PASSO A PASSO DO SUPABASE (gratuito)
+1. Crie uma conta em supabase.com e clique em New project. Escolha nome, senha do banco e regiao (South America, se houver).
+2. Quando o projeto ficar pronto, abra o SQL Editor, cole o conteudo de supabase-setup.sql e clique em Run.
+3. Copie a URL do projeto e a chave publica (anon ou publishable), em Project Settings > API (ou no botao Connect).
+   Nunca use a chave service_role ou secret.
+4. Abra o arquivo config.js e substitua os dois textos COLE_AQUI... pela URL e pela chave, mantendo as aspas.
+5. No Supabase, em Authentication > URL Configuration, coloque em Site URL o endereco do seu site publicado.
+6. Opcional: em Authentication > Sign In / Providers > Email, desligue "Confirm email" se nao quiser confirmar o e-mail ao criar a conta.
+
+PUBLICAR
+7. Envie a pasta inteira de novo para o Netlify (arraste em app.netlify.com/drop ou use Deploys no site existente).
+8. Abra o site, crie a conta (ou entre) e use a MESMA conta em todos os aparelhos.
+
+OBSERVACOES
+- Na primeira vez que entrar com uma conta, os dados que ja estavam no aparelho sao somados aos da nuvem.
+- Depois disso, vale a alteracao mais recente. Evite editar o mesmo item em dois aparelhos ao mesmo tempo.
+- Se o config.js nao for preenchido, o app continua funcionando so no aparelho, sem login.
